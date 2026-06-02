@@ -7,7 +7,27 @@ var WebSocket = require("ws");
 var http_port = process.env.HTTP_PORT || 3001;
 var p2p_port = process.env.P2P_PORT || 6001;
 var initialPeers = process.env.PEERS ? process.env.PEERS.split(',') : [];
-var difficulty = 4;
+// var difficulty = 4;
+
+var palindromeLength = 6; // Длина палиндрома в начале хеша
+
+var isPalindrome = (str) => {
+    var len = str.length;
+    for (var i = 0; i < len / 2; i++) {
+        if (str[i] !== str[len - 1 - i]) return false;
+    }
+    return true;
+};
+
+var isPrime = (n) => {
+    if (n < 2) return false;
+    if (n === 2 || n === 3) return true;
+    if (n % 2 === 0 || n % 3 === 0) return false;
+    for (var i = 5; i * i <= n; i += 6) {
+        if (n % i === 0 || n % (i + 2) === 0) return false;
+    }
+    return true;
+};
 
 class Block {
     constructor(index, previousHash, timestamp, data, hash, difficulty, nonce) {
@@ -158,16 +178,25 @@ var addBlock = (newBlock) => {
 
 var isValidNewBlock = (newBlock, previousBlock) => {
     if (previousBlock.index + 1 !== newBlock.index) {
-        console.log('invalid index');
-        return false;
-    } else if (previousBlock.hash !== newBlock.previousHash) {
-        console.log('invalid previousHash');
-        return false;
-    } else if (calculateHashForBlock(newBlock) !== newBlock.hash) {
-        console.log(typeof (newBlock.hash) + ' ' + typeof calculateHashForBlock(newBlock));
-        console.log('invalid hash: ' + calculateHashForBlock(newBlock) + ' ' + newBlock.hash);
-        return false;
+        console.log('invalid index'); return false;
     }
+    if (previousBlock.hash !== newBlock.previousHash) {
+        console.log('invalid previousHash'); return false;
+    }
+    if (calculateHashForBlock(newBlock) !== newBlock.hash) {
+        console.log('invalid hash'); return false;
+    }
+
+    // Требование 1: Хеш начинается с палиндрома
+    if (!isPalindrome(newBlock.hash.substring(0, palindromeLength))) {
+        console.log('invalid palindrome hash'); return false;
+    }
+
+    // Требование 2: Nonce — простое число
+    if (!isPrime(newBlock.nonce)) {
+        console.log('invalid nonce: not prime'); return false;
+    }
+
     return true;
 };
 
@@ -205,20 +234,27 @@ var mineBlock = (blockData) => {
     var nonce = 0;
     var nextTimestamp = new Date().getTime() / 1000;
     var nextHash = calculateHash(nextIndex, previousBlock.hash, nextTimestamp, blockData, nonce);
-    while (nextHash.substring(0, difficulty) !== Array(difficulty + 1).join("0")) {
-        nonce ++;
+
+    var isPalindromeOk = false;
+    var isNoncePrimeOk = false;
+
+    while (!isPalindromeOk || !isNoncePrimeOk) {
+        nonce++;
         nextTimestamp = new Date().getTime() / 1000;
-        nextHash = calculateHash(nextIndex, previousBlock.hash, nextTimestamp, blockData, nonce)
+        nextHash = calculateHash(nextIndex, previousBlock.hash, nextTimestamp, blockData, nonce);
+
+        isPalindromeOk = isPalindrome(nextHash.substring(0, palindromeLength));
+        isNoncePrimeOk = isPrime(nonce);
 
         console.log("\"index\":" + nextIndex +
             ",\"previousHash\":"+previousBlock.hash+
             "\"timestamp\":"+nextTimestamp+",\"data\":"+blockData+
             ",\x1b[33mhash: " + nextHash + " \x1b[0m," +
-            "\"difficulty\":"+difficulty+
+            "\"palindromeLength\":"+palindromeLength+
             " \x1b[33mnonce: " + nonce + " \x1b[0m ");
     }
 
-    return new Block(nextIndex, previousBlock.hash, nextTimestamp, blockData, nextHash, difficulty, nonce);
+    return new Block(nextIndex, previousBlock.hash, nextTimestamp, blockData, nextHash, 0, nonce);
 }
 
 // Далее определим реализацию вспомогательных функций и запустим веб-сервера.
